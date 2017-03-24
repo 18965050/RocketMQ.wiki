@@ -26,3 +26,53 @@
   简要流程如下:
   ![filterClass](attachment/img/5/filterClass.png)
   
+- **Pull Consumer是如何实现的**
+
+  Pull Consumer指的是consumer主动从broker上去拉取消息, 而不是被动的接收broker上推送过来的消息. 让我们先回顾下Push Consumer的实现原理. 根据上篇说明, 可以明白Push Consumer的关键在于:
+    1. RebalanceService启动后会组装PullReqeust,并发送给PullMessageService的pullRequestQueue队列
+    2. PullMessageService线程服务因此被唤醒, 根据PullRequest中的MessageQueue信息, 到相应的broker中去拉取对应topic-queueId的消息.
+    3. 在PullCallback钩子实现类中再次往PullMessageService的pullRequestQueue队列放入PullRequest对象, 实现messageQueue消息的不断拉取
+
+  和Push Consumer使用的消费类(DefaultMQPushConsumer)不同, Pull Consumer使用的消费类为DefaultMQPullConsumer.其关键点在于和DefaultMQPullConsumer配套的Rebalance实现类为RebalancePullImpl, 和DefaultMQPullConsumer配套的Rebalance实现类RebalancePushImpl不同, 其不会往PullMessageService的pullRequestQueue队列发送消息, 这样PullMessageService服务线程永远不会被唤醒, 必须通过手动拉取的方式到指定的MessageQueue中去获取消息.
+
+  另一个需要注意的地方在于Push Consumer会使用某种分配策略(默认为AllocateMessageQueueAveragely),将messageQueue分配给某个consumer client, 而在Pull Consumer上, 此策略则完全无效, 需要从master broker集群中获取所有关于此topic的所有messageQueue, 并自己指定消息哪个messageQueue.
+
+- **如何发送定时消息**
+
+  RocketMQ 支持定时消息,但是不支持任意时间精度,仅支持特定的 level,例如定时 5s,10s,1m 等. 要发送定时消息, 配置很简单, 只需要对发送消息设置msg.setDelayTimeLevel(3).延迟级别对应的是MessageStoreConfig的messageDelayLevel. 其默认值为`1s 5s 10s 30s 1m 2m 3m 4m 5m 6m 7m 8m 9m 10m 20m 30m 1h 2h`, 因此上述的级别3对应的是30s.
+
+  定时消息发送原理很简单,原理如下:
+    1. broker收到producer的PUT_MESSAGE请求, 委托给CommitLog.putMessage()方法处理,此方法中当发现消息中配置了延迟级别,会将topic修改为`ScheduleMessageService.SCHEDULE_TOPIC`,queueId修改为`delayLevel-1`,并将真实的topic和queueId存储在消息的属性中(属性key分别为MessageConst.PROPERTY_REAL_TOPIC和MessageConst.PROPERTY_REAL_QUEUE_ID), 然后进行正常的消息bytebuf写入, 落盘和consumeQueue写入.这一过程完成, 由于consumeQueue中的topic和queueId为`ScheduleMessageService.SCHEDULE_TOPIC`和`delayLevel-1`, 因此并不能被消费
+    2. 服务ScheduleMessageService有个定时任务DeliverDelayedMessageTimerTask, 其会定时从`ScheduleMessageService.SCHEDULE_TOPIC`/`delayLevel-1`中取出consumeQueue记录, 判断定时时间是否到,定时到则根据此consumeQueue记录从commitLog中取出真正的消息,并还原此消息的topic和queueId为真实值.再次写入commitLog的bytebuf, 落盘和真实consumeQueue的写入. 这样, 消息就可以被消费了.
+
+  由上述流程可以看出, 消息定时发送会写两次commitLog和consumeQueue, 这个是需要注意的地方
+
+- **如何定时拉取消息**
+
+  定时消息拉取的例子如下:
+	```java
+	final MQPullConsumerScheduleService scheduleService = new MQPullConsumerScheduleService(
+				"schedulerPullConsumer");
+	scheduleService.getDefaultMQPullConsumer().setNamesrvAddr("localhost:9876");
+
+	scheduleService.registerPullTaskCallback("simpleTest", new PullTaskCallback() {
+
+		public void doPullTask(MessageQueue mq, PullTaskContext context) {
+			//(1) 从mq中获取consumeOffset
+			//(2) 从mq中拉取一定数量消息
+			//(3) 消息消费
+			//(4) 消费完成后, 更新consumeOffset
+			//(5) 设置下次拉取延迟时间间隔(context.setPullNextDelayTimeMillis(xxx))
+		}
+
+	};
+
+	scheduleService.start();
+	```
+
+  其原理如下:
+  1. MQPullConsumerScheduleService也是一种拉消息模型.启动后RebalanceService服务线程会被唤醒. 其根据消息模型(CLUSTERING还是BROADCASTING)进行messageQueue的分配,并在更新RebalanceImpl.processQueueTable时返回true(RebalanceImpl.updateProcessQueueTableInRebalance()方法返回)
+  2. 这会触发MQPullConsumerScheduleService.MessageQueueListenerImpl.messageQueueChanged()方法调用, 此方法会组装PullTaskImpl任务, 并通过定时线程池`scheduledThreadPoolExecutor`立即触发线程任务PullTaskImpl执行
+  3. PullTaskImpl进行上面的PullTaskCallback.doPullTask()钩子方法回调, 实现消息的拉取和消费,并设定下次拉取的延迟间隔
+  4. 定时线程池`scheduledThreadPoolExecutor`获取延迟间隔后, 再次定时执行PullTaskImpl任务
+  5. 上述3,4步骤不断循环, 即实现了消息的定时拉取
