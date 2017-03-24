@@ -37,7 +37,7 @@ RocketMQ broker的内部实现和Kafka有很大的不同,其数据存储和检�
 - ClientHousekeepingService: 对client(producer, consumer, filter server)连接的定时检测 
 - PullMessageProcessor: consumer消息拉取处理器,处理消息的消费
 - Broker2Client, BrokerOuterAPI: 分别为broker连接client和broker连接namesrv处理器
-- FilterServerManager: broker filter server管理器
+- FilterServerManager: broker filter server管理器,里面的filterServerTable用于存储filtersrv连接通道和filtersrv地址的关联关系
 - BrokerStatsManager: broker数据统计器. 统计器按秒, 分钟, 小时级别来采集不同的数据
 - BrokerFastFailure: 清除过期请求
 - DefaultMessageStore: 消息存储器. 管理着commitLog, consumeQueue, index等如何进行数据的存储. 包括一些重要的处理器:
@@ -46,8 +46,8 @@ RocketMQ broker的内部实现和Kafka有很大的不同,其数据存储和检�
 	- indexService: 消息中key的索引服务
 	- HAService: 未深究, 后面补充
 	- ReputMessageService: 重要类, 消息放入commitLog后, 需要在consumeQueue中构建索引, 即在此类中实现
-	- ScheduleMessageService: 定时消息服务, 未深究, 后面补充
-	- 
+	- ScheduleMessageService: 定时消息服务, 用于producer定时消息发送,会将定时消息转换为真实消息进行存储, 落盘和consumeQueue记录构建
+
 
 	
 
