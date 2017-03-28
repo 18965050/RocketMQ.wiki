@@ -76,3 +76,30 @@
   3. PullTaskImpl进行上面的PullTaskCallback.doPullTask()钩子方法回调, 实现消息的拉取和消费,并设定下次拉取的延迟间隔
   4. 定时线程池`scheduledThreadPoolExecutor`获取延迟间隔后, 再次定时执行PullTaskImpl任务
   5. 上述3,4步骤不断循环, 即实现了消息的定时拉取
+
+
+- **如何发送事务消息**
+
+  RocketMQ中消息的发送事务由两阶段提交来实现. 
+
+  ![producer-transaction](attachment/img/5/producer-transaction.png)
+  
+  其简单原理为: 先进行消息的存储, 落盘, 但不更新consumeQueue, 再根据此消息对应的本地事务状态(提交或回滚),再次生成一条消息,并依据事务状态确定是否更新comsumeQueue.
+  使用TransactionProducer,基本代码逻辑如下:
+	```java
+	TransactionCheckListener transactionCheckListener = new TransactionCheckListenerImpl();
+	TransactionMQProducer producer = new TransactionMQProducer("transProducer");
+
+	producer.setTransactionCheckListener(transactionCheckListener);	//防止异常情况下,事务状态不能确定时, 可由broker主动检查消息的事务状态. 但从代码查看, 似乎broker端事务检查未实现完全
+
+	Message msg = new Message("transTest","*", "KEY" + i,("Hello RocketMQ " + i).getBytes(RemotingHelper.DEFAULT_CHARSET));
+
+	SendResult sendResult = producer.sendMessageInTransaction(msg, tranExecuter, null);
+	```
+
+  实现流程如下:
+  1. DefaultMQProducerImpl.sendMessageInTransaction()方法中, 设置消息的两个属性(MessageConst.PROPERTY_TRANSACTION_PREPARED, MessageConst.PROPERTY_PRODUCER_GROUP), 并发送至broker
+  2. broker对消息进行正常的存储, 落盘操作, 但DefaultMessageStore.ReputMessageService服务线程却不会操作consumeQueue(DefaultMessageStore.doDispatch())
+  3. 消息同步发送返回后, 执行LocalTransactionExecuter.executeLocalTransactionBranch()方法, 获得消息本地事务状态(LocalTransactionState,UNKNOW,LocalTransactionState.COMMIT_MESSAGE或LocalTransactionState.ROLLBACK_MESSAGE),进行endTransaction操作. 
+  4. DefaultMQProducerImpl.endTransaction()方法中, 组装EndTransactionRequestHeader请求头, 并以消息码(RequestCode.END_TRANSACTION)发送给broker
+  5. broker中, 请求委托给EndTransactionProcessor.processRequest()方法处理, 此方法会先根据commitLog的offset找到此条记录, 封装成MessageExtBrokerInner对象, 再次进行消息的存储, 落盘. 并且, 如果事务状态为LocalTransactionState.COMMIT_MESSAGE, 会通过DefaultMessageStore.ReputMessageService写入consumeQueue,这样消息就可被consumer消费了. 
