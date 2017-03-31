@@ -21,10 +21,10 @@ RocketMQ的集群部署可如下图所示:
 	- 一旦`HAHaConnection.slaveRequestOffset!=-1`,HAConnection.WriteSocketService服务线程被唤醒, 计算从何处进行commitLog同步(如果`slaveRequestOffset==0`,表明从master broker对应commitLog的maxOffset对应的mapedFile开头开始同步, 否则从master broker中对应slave broker的maxOffset开始同步).
 	- 同步数据格式为:
 	![sync-data-format](attachment/img/6/sync-data-format.png)
-      一次做多同步MessageStoreConfig.haTransferBatchSize大小的数据(默认为32K)
+      一次最多同步MessageStoreConfig.haTransferBatchSize大小的数据(默认为32K)
 	- slave broker接收master broker响应数据,进行commitLog数据追加(HaService.HaClient.processReadEvent()),以及consumeQueue构建 
 	- 更新currentReportedOffset,并再次向master broker汇报自身commitLog当前的max offset
-
+- 定时任务触发SlaveSynchronize.syncAll(), 同步topic, consumeOffset,delayOffset,subscriptionGroup等信息
 
 流程图如下:
 ![ha-workflow](attachment/img/6/ha-workflow.png)
