@@ -12,7 +12,7 @@
 5. 封装为MessageExtBrokerInner对象, 并调用DefaultMessageStore.putMessage()方法进行消息的存储
 6. DefaultMessageStore委派CommitLog.putMessage()方法进行消息的追加.CommitLog委托最后一个MapedFile的appendMessage()方法进行消息的追加,在此方法中, 最终调用DefaultAppendMessageCallback.doAppend()将消息写入ByteBuf(注意, 如果此MapedFile放不下消息,会申请一个新的MapedFile来放置) 
 7. 根据配置是同步刷盘还是异步刷盘, 分别调用GroupCommitService或FlushRealTimeService来将消息刷入到磁盘文件中
-7. DefaultMessageStore中的ReputMessageService是个定时服务, 其根据刷盘到commitLog中的消息来创建consumerQueue(consumerQueue用于消息的访问), 并依据消息中是否含有key来构建索引文件index
+7. DefaultMessageStore中的ReputMessageService是个定时服务(每1ms轮询一次), 其根据刷盘到commitLog中的消息来创建consumerQueue(consumerQueue用于消息的访问), 并依据消息中是否含有key来构建索引文件index
 
 简要流程图见下:
 ![normal-producer](attachment/img/3/normal-producer.png)
