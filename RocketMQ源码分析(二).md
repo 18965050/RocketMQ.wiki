@@ -8,22 +8,27 @@ RocketMQ broker的内部实现和Kafka有很大的不同,其数据存储和检�
 	而RockerMQ中, 一个broker中所有topic的所有queue数据放在一起, 通过topic的consumeQueue来进行定位. RocketMQ中, commitLog类似于Kafka的log文件,由多个文件组成commitLog队列,队列中每个文件名即为此文件开始的offset, 每个commitLog默认为1G大小(MessageStoreConfig.mapedFileSizeCommitLog) consumeQueue类似于Kafka的index文件,按topic-queue相互隔离,也由多个文件组成consumeQueue队列,每个consumeQueue默认为(30w*20)个字节大小(MessageStoreConfig.mapedFileSizeConsumeQueue).
 
 	log中每条消息的结构为:
+
 	![log-structure](attachment/img/2/log-structure.png)
 
 	consumeQueue用于确定消息在log中的具体位置, 其每条记录大小是固定的(20个字节), 格式为:
+
 	![consumequeue-structure](attachment/img/2/consumequeue-structure.png)
 
 	另外, 为了方便通过消息的某个key(比如:订单ID)来快速的检索出某条消息, RocketMQ消息存储模块还包括了index文件,存放在${user.home}/store/index目录下. 和commitLog和consumequeue文件一样,index也是由多个文件组成,每个文件的结构为:
+
 	![index-structure](attachment/img/2/index-structure.png)
 
 	由此可见, 一个index文件大小为:`40+4*5000000+20*(5000000*4)`.
 
 	其中, Index Header结构为:
+
 	![indexheader-structure](attachment/img/2/indexheader-structure.png)
 
 	slot中存放的是是key hash的index值, 大小为4个字节, 一共500w项
 
 	每个index结构为:
+
 	![slotindex-structure](attachment/img/2/slotindex-structure.png)
 
 ### 主要类说明:

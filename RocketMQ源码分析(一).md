@@ -11,7 +11,7 @@ server端涉及到的几个关键类为:
 client端涉及到的几个关键类为:
 - NettyRemotingClient: Netty Client主类.负责Netty Client建立, 连接通道的建立和缓存, 同步, 异步, 单向调用,业务处理器注册等
 - NettyEncoder,NettyDecoder: 同上
-- NettyRemotingServer.NettyConnetManageHandler: 同上. 只不过将NettyEvent事件发送给NettyRemotingClient.ChannelEventListener处理
+- NettyRemotingClient.NettyConnetManageHandler: 同上. 只不过将NettyEvent事件发送给NettyRemotingClient.ChannelEventListener处理
 - NettyRemotingClient.NettyClientHandler: 同上.
 
 ### 消息格式
@@ -33,7 +33,7 @@ RocketMQ通信消息格式如下:
 - code: 请求命令码(ReqeustCode)或响应命令码(ResponseCode)
 - language: 调用语言实现. 对应LanguageCode中的语言
 - version: 请求或响应的版本号, 对应RemotingCommand.version
-- opaque: 请求収起方在同一连接上丌同的请求标识代码，多线程连接复用使用.响应直接返回
+- opaque: 请求发起方在同一连接上不同的请求标识代码，多线程连接复用使用.响应直接返回
 - flag: 通信层标志, 比如标识是否为请求(偶数)还是响应(奇数),单向(2的倍数+2)还是双向
 - remark: 请求的自定义文本信息或响应的错误描述信息
 - extFields: 请求或响应自定义字段
@@ -52,7 +52,9 @@ Namesrv在RocketMQ中的作用相较于zk在Kafka中的地位大幅降低, 其�
 
 ### 启动命令行参数说明:
 -h: 显示使用信息
+
 -p: 打印配置信息到控制台
+
 -c <configFile>: 使用配置文件中的配置替换NamesrvConfig和NettyServerConfig中的配置 
 
 ### 启动流程
